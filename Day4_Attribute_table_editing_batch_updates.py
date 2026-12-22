@@ -6,58 +6,52 @@
 
 # 1. Import required modules
 from qgis.core import QgsProject, QgsField, edit
-from PyQt5.QtCore import QVariant
+from qgis.PyQt.QtCore import QVariant
 
 # 2. Target configurations
 target_layer_name = 'hyd_primary_roads'
-source_field = 'highway'          # Replace with your actual column name if different
+source_field = 'highway'
 new_field_name = 'road_zone'
 
-# Dictionary Mapping (Replaces multiple if-elif-else blocks cleanly)
 category_map = {
-    'primary': 'ZONE-A',
+    'motorway': 'ZONE-A',
     'trunk': 'ZONE-A',
+    'trunk_link': 'ZONE-A',
+    'primary': 'ZONE-A',
+    'primary_link': 'ZONE-A',
     'secondary': 'ZONE-B'
 }
 
 # 3. Access the layer from the current project
 layers = QgsProject.instance().mapLayersByName(target_layer_name)
 
-if layers:
+if not layers:
+    print(f"Error: Layer '{target_layer_name}' not found. Please load it in QGIS.")
+elif source_field not in layers[0].fields().names():
+    print(f"Error: Field '{source_field}' not found in this layer.")
+else:
     layer = layers[0]
-
-    # 4. Safely open an edit session (auto-commits on exit, rolls back on error)
+    # 4. Edit session (auto-commits on exit, rolls back on error)
     with edit(layer):
-
-        # Add new field if it does not already exist
         if new_field_name not in layer.fields().names():
             layer.addAttribute(QgsField(new_field_name, QVariant.String, len=15))
             layer.updateFields()
-
         target_idx = layer.fields().indexOf(new_field_name)
-
-        # 5. Iterator + While Loop traversal (Memory-efficient alternative to 'for')
+        # 5. Iterator + while loop traversal
         feature_iterator = layer.getFeatures()
         updated_records = []
-
         while True:
             feature = next(feature_iterator, None)
             if feature is None:
                 break
-
             raw_val = str(feature[source_field]).strip().lower()
-
-            # Fast dictionary lookup with fallback default value
             assigned_zone = category_map.get(raw_val, 'ZONE-GENERAL')
-
-            # Update attribute directly in the layer
             layer.changeAttributeValue(feature.id(), target_idx, assigned_zone)
             updated_records.append(feature.id())
-
-        # 6. List Comprehension summary validation
-        even_id_count = len([fid for fid in updated_records if fid % 2 == 0])
-        print(f"Total records updated via iterator: {len(updated_records)}")
-        print(f"Even ID features verified: {even_id_count}")
-
-else:
-    print(f"Error: Layer '{target_layer_name}' not found. Please load it in QGIS.")
+    print(f"Total records updated via iterator: {len(updated_records)}")
+    # 6. Summary: number of roads in each zone
+    zone_count = {}
+    for feature in layer.getFeatures():
+        zone = feature[new_field_name]
+        zone_count[zone] = zone_count.get(zone, 0) + 1
+    print("Roads per zone:", zone_count)
